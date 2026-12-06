@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_password
+      POSTGRES_DB: dicom_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  ml:
+    build:
+      context: ./ml-module
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ML_DEVICE: "cpu"
+      ML_HOST: "0.0.0.0"
+      ML_PORT: "8001"
+      ML_MODEL_PATH: "/weights/best.pt"
+    volumes:
+      - type: bind
+        source: ./ml-module/model/best.pt
+        target: /weights/best.pt
+        read_only: true
+        bind:
+          create_host_path: false
+    stop_grace_period: 2m
+
+  backend:
+    build: 
+      context: ./server
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres_password@db:5432/dicom_db
+      - ML_SERVICE_URL=http://ml:8001
+    depends_on:
+      db:
+        condition: service_started
+      ml:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+
+volumes:
+  postgres_data:
